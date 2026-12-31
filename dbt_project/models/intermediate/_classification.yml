@@ -1,0 +1,152 @@
+version: 2
+
+models:
+  - name: int_versions_classified
+    description: Role family, seniority, country, remote flag and eligibility for every job version. Rules live in the seeds.
+    columns:
+      - name: version_key
+        data_tests: [not_null, unique]
+      - name: role_family
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['ml_engineering', 'data_engineering', 'data_science', 'data_analytics', 'ai', 'other']
+      - name: seniority
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['manager', 'principal', 'lead', 'senior', 'junior', 'intern', 'unspecified']
+      - name: eligibility
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['eligible', 'ineligible', 'unknown']
+      - name: eligibility_reason
+        data_tests: [not_null]
+
+seeds:
+  - name: location_aliases
+    columns:
+      - name: alias
+        data_tests: [not_null, unique]
+      - name: category
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['kenya', 'africa_region', 'open', 'other']
+  - name: role_patterns
+    columns:
+      - name: priority
+        data_tests: [not_null, unique]
+  - name: seniority_patterns
+    columns:
+      - name: priority
+        data_tests: [not_null, unique]
+
+# Inputs use format: sql so only the columns the model reads need to be supplied.
+# The seed inputs read the real seed tables, so these tests check the actual rules in the CSV files.
+unit_tests:
+  - name: classify_role_family_and_seniority_from_title
+    model: int_versions_classified
+    given:
+      - input: ref('jobs_history')
+        format: sql
+        rows: |
+          select v.title::text as version_key, v.title::text as job_key, 'x'::text as source,
+                 v.title::text as title, null::text as location
+          from (values
+              ('Senior Data Engineer'), ('Machine Learning Engineer'), ('Lead AI Engineer'),
+              ('Junior Data Analyst'), ('Data Science Manager'), ('Customer Service Representative'),
+              ('Staff ML Engineer'), ('Data Engineering Intern'), ('Business Intelligence Developer'),
+              ('Analytics Engineer'), ('Tech Lead Full-Stack Rails Engineer'), ('Head of Data')
+          ) as v(title)
+      - &seed_location_aliases
+        input: ref('location_aliases')
+        format: sql
+        rows: select alias, category, country_code from staging.location_aliases
+      - &seed_role_patterns
+        input: ref('role_patterns')
+        format: sql
+        rows: select priority, role_family, pattern from staging.role_patterns
+      - &seed_seniority_patterns
+        input: ref('seniority_patterns')
+        format: sql
+        rows: select priority, seniority, pattern from staging.seniority_patterns
+    expect:
+      rows:
+        - {version_key: "Senior Data Engineer", role_family: data_engineering, seniority: senior}
+        - {version_key: "Machine Learning Engineer", role_family: ml_engineering, seniority: unspecified}
+        - {version_key: "Lead AI Engineer", role_family: ai, seniority: lead}
+        - {version_key: "Junior Data Analyst", role_family: data_analytics, seniority: junior}
+        - {version_key: "Data Science Manager", role_family: data_science, seniority: manager}
+        - {version_key: "Customer Service Representative", role_family: other, seniority: unspecified}
+        - {version_key: "Staff ML Engineer", role_family: ml_engineering, seniority: principal}
+        - {version_key: "Data Engineering Intern", role_family: data_engineering, seniority: intern}
+        - {version_key: "Business Intelligence Developer", role_family: data_analytics, seniority: unspecified}
+        - {version_key: "Analytics Engineer", role_family: data_engineering, seniority: unspecified}   # priority beats the broader "analytics"
+        - {version_key: "Tech Lead Full-Stack Rails Engineer", role_family: other, seniority: lead}   # "ai" inside "rails" must not match
+        - {version_key: "Head of Data", role_family: other, seniority: manager}   # too vague to place in a family
+
+  - name: classify_eligibility_from_location
+    model: int_versions_classified
+    given:
+      - input: ref('jobs_history')
+        format: sql
+        rows: |
+          select coalesce(v.loc, '<null>')::text as version_key, 'j'::text as job_key, 'x'::text as source,
+                 'Data Engineer'::text as title, v.loc::text as location
+          from (values
+              ('Worldwide'), ('USA'), ('Nairobi, Kenya'), ('Africa'), ('EMEA'), ('South Africa'),
+              ('USA, Canada, USA timezones'), ('Anywhere in the US'), (null), ('Remote'), ('Europe'),
+              ('UK or Africa'), ('Worldwide (excluding USA)'), ('U.S.A.'), ('Sub-Saharan Africa')
+          ) as v(loc)
+      - *seed_location_aliases
+      - *seed_role_patterns
+      - *seed_seniority_patterns
+    expect:
+      rows:
+        - {version_key: "Worldwide", eligibility: eligible, country: null}
+        - {version_key: "USA", eligibility: ineligible, country: US}
+        - {version_key: "Nairobi, Kenya", eligibility: eligible, country: KE}
+        - {version_key: "Africa", eligibility: eligible, country: null}
+        - {version_key: "EMEA", eligibility: eligible, country: null}
+        - {version_key: "South Africa", eligibility: ineligible, country: ZA}   # must not count as plain "Africa"
+        - {version_key: "USA, Canada, USA timezones", eligibility: ineligible, country: null}   # two countries, so no single country
+        - {version_key: "Anywhere in the US", eligibility: unknown, country: US}   # mixed wording: we don't guess
+        - {version_key: "<null>", eligibility: unknown, country: null}
+        - {version_key: "Remote", eligibility: unknown, country: null}
+        - {version_key: "Europe", eligibility: ineligible, country: null}
+        - {version_key: "UK or Africa", eligibility: eligible, country: GB}
+        - {version_key: "Worldwide (excluding USA)", eligibility: unknown, country: US}   # known limitation: "excluding" is not understood
+        - {version_key: "U.S.A.", eligibility: ineligible, country: US}   # dots are dropped before matching
+        - {version_key: "Sub-Saharan Africa", eligibility: eligible, country: null}
+
+  - name: classify_remote_flag_and_reasons
+    model: int_versions_classified
+    given:
+      - input: ref('jobs_history')
+        format: sql
+        rows: |
+          select v.k::text as version_key, 'j'::text as job_key, v.src::text as source,
+                 'Data Engineer'::text as title, v.loc::text as location
+          from (values
+              ('remote_only_source', 'remotive',    'Nairobi, Kenya'),
+              ('onsite_kenya',       'other_board', 'Nairobi, Kenya'),
+              ('remote_wording',     'other_board', 'Remote, Worldwide'),
+              ('no_location',        'other_board', null),
+              ('unrecognised',       'other_board', 'Atlantis')
+          ) as v(k, src, loc)
+      - *seed_location_aliases
+      - *seed_role_patterns
+      - *seed_seniority_patterns
+    expect:
+      rows:
+        - {version_key: "remote_only_source", is_remote: true, eligibility_reason: "mentions Kenya: kenya, nairobi"}
+        - {version_key: "onsite_kenya", is_remote: false, eligibility_reason: "mentions Kenya: kenya, nairobi"}
+        - {version_key: "remote_wording", is_remote: true, eligibility_reason: "open worldwide: worldwide"}
+        - {version_key: "no_location", is_remote: false, eligibility_reason: "no location given"}
+        - {version_key: "unrecognised", is_remote: false, eligibility_reason: "location not recognised"}
