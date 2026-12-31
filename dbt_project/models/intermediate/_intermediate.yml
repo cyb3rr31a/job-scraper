@@ -1,0 +1,105 @@
+version: 2
+
+models:
+  - name: int_jobs_unioned
+    description: All sources' staging models stacked on one common column set.
+    columns:
+      - name: observation_key
+        data_tests: [not_null, unique]
+
+  - name: int_jobs_normalised
+    description: Cleaned, salary-parsed and fingerprinted observations. One row per job per fetch.
+    columns:
+      - name: job_key
+        description: source plus source_job_id.
+        data_tests: [not_null]
+      - name: observation_key
+        data_tests: [not_null, unique]
+      - name: content_hash
+        description: SHA-256 of the fields that define a change to the job.
+        data_tests: [not_null]
+
+# Unit test inputs use format: sql because dbt cannot build fixture rows for Postgres array columns (tags).
+unit_tests:
+  - name: normalise_cleans_text_and_strips_html
+    model: int_jobs_normalised
+    given:
+      - input: ref('int_jobs_unioned')
+        format: sql
+        rows: |
+          select
+              'remotive-1'::text as observation_key, 1::bigint as fetch_id,
+              '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+              'remotive'::text as source, '1'::text as source_job_id,
+              '  Data   Engineer '::text as title,
+              'Coalition Technologies '::text as company,
+              null::text as url,
+              '<p>Build &amp; run <b>pipelines</b></p><ul><li>SQL</li></ul>'::text as description,
+              '  Worldwide '::text as location_raw,
+              null::timestamptz as posted_at, null::text as salary_raw,
+              null::text as job_type, null::text[] as tags
+    expect:
+      rows:
+        - job_key: "remotive:1"
+          title: "Data Engineer"
+          company: "Coalition Technologies"
+          description: "Build & run pipelines SQL"
+          location: "Worldwide"
+
+  - name: normalise_parses_salary_shapes
+    model: int_jobs_normalised
+    given:
+      - input: ref('int_jobs_unioned')
+        format: sql
+        rows: |
+          select
+              ('s-' || v.id)::text as observation_key, 1::bigint as fetch_id,
+              '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+              'remotive'::text as source, v.id::text as source_job_id,
+              null::text as title, null::text as company, null::text as url, null::text as description,
+              null::text as location_raw, null::timestamptz as posted_at,
+              v.salary::text as salary_raw, null::text as job_type, null::text[] as tags
+          from (values
+              ('hourly',           '$14 - $20/hour'),
+              ('decimal_comma_k',  '$35,3k- $52k'),
+              ('plain_k',          '$170k - $200k'),
+              ('k_on_second_only', '$75 - 95k'),
+              ('thousands_comma',  '£40,000 - £55,000'),
+              ('unparseable',      'Competitive')
+          ) as v(id, salary)
+    expect:
+      rows:
+        # salaries are rounded to 2 decimals, so expected values are written the same way
+        - {job_key: "remotive:hourly", salary_min: "14.00", salary_max: "20.00", salary_currency: USD, salary_period: hour}
+        - {job_key: "remotive:decimal_comma_k", salary_min: "35300.00", salary_max: "52000.00", salary_currency: USD, salary_period: year}
+        - {job_key: "remotive:plain_k", salary_min: "170000.00", salary_max: "200000.00", salary_currency: USD, salary_period: year}
+        - {job_key: "remotive:k_on_second_only", salary_min: "75000.00", salary_max: "95000.00", salary_currency: USD, salary_period: year}
+        - {job_key: "remotive:thousands_comma", salary_min: "40000.00", salary_max: "55000.00", salary_currency: GBP, salary_period: year}
+        - {job_key: "remotive:unparseable", salary_min: null, salary_max: null, salary_currency: null, salary_period: null}
+
+  - name: hash_ignores_fetch_metadata_and_tag_order_but_sees_real_changes
+    model: int_jobs_normalised
+    given:
+      - input: ref('int_jobs_unioned')
+        format: sql
+        rows: |
+          -- rows 1 and 2: the same job fetched twice. Fetch id, fetch time and posted_at differ,
+          -- and the tags are in a different order and case. Row 3: the title changed.
+          select
+              v.obs::text as observation_key, v.fid::bigint as fetch_id,
+              v.fetched::timestamptz as fetched_at,
+              'remotive'::text as source, 'a'::text as source_job_id,
+              v.title::text as title, null::text as company, null::text as url, null::text as description,
+              null::text as location_raw, v.posted::timestamptz as posted_at,
+              null::text as salary_raw, null::text as job_type, v.tags::text[] as tags
+          from (values
+              ('1-a', 1, '2025-01-01 06:00:00+00', '2025-01-01 00:00:00+00', 'ML Engineer',        '{ai,SQL}'),
+              ('2-a', 2, '2025-01-02 06:00:00+00', '2025-01-02 00:00:00+00', 'ML Engineer',        '{sql,AI}'),
+              ('3-a', 3, '2025-01-03 06:00:00+00', '2025-01-01 00:00:00+00', 'Senior ML Engineer', '{ai,sql}')
+          ) as v(obs, fid, fetched, posted, title, tags)
+    expect:
+      rows:
+        # Pinned values. If the set of hashed fields or the normalisation changes, these change on purpose.
+        - {observation_key: "1-a", content_hash: "7a9007ae1e4684bb918aea544bc1d8d7ab05e27ea346f9569c521f100ace1b03"}
+        - {observation_key: "2-a", content_hash: "7a9007ae1e4684bb918aea544bc1d8d7ab05e27ea346f9569c521f100ace1b03"}
+        - {observation_key: "3-a", content_hash: "36c1ffe06434fb882d3e30b01e41ea3e0838dc453fc94a9dfbcf90df552e58e1"}

@@ -12,3 +12,9 @@ models:
     staging:
       +materialized: view   # cheap, and always reflects the latest raw data
       +schema: staging      # builds into the 'staging' schema we created in Task 1
+    intermediate:
+      +materialized: view
+      +schema: staging      # working models live beside staging; only final tables go to marts
+    marts:
+      +materialized: table
+      +schema: marts
