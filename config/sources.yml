@@ -1,0 +1,18 @@
+# Source registry. Every source is handled by the same extractor contract.
+# A source is only enabled after its terms, rate limit and auth are recorded in docs/sources.md.
+#
+# Fields
+#   enabled               false until the source has been reviewed
+#   url                   endpoint to GET
+#   ext                   file extension for the raw file (json, xml, html)
+#   min_interval_seconds  minimum gap between two successful fetches of this source
+#   params                query string parameters (optional)
+sources:
+  remotive:
+    enabled: true
+    url: https://remotive.com/api/remote-jobs
+    ext: json
+    # Remotive asks for at most ~4 requests a day: 24h / 4 = 6h.
+    min_interval_seconds: 21600
+    params:
+      category: data
