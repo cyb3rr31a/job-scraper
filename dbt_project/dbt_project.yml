@@ -1,0 +1,14 @@
+name: job_scraper
+version: "1.0.0"
+profile: job_scraper
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+
+models:
+  job_scraper:
+    staging:
+      +materialized: view   # cheap, and always reflects the latest raw data
+      +schema: staging      # builds into the 'staging' schema we created in Task 1
