@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: jobs_current
+    description: Current version of every in-scope (Data or AI), visible job, with lifecycle and classification.
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: role_family
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['ml_engineering', 'data_engineering', 'data_science', 'data_analytics', 'ai']
+      - name: eligibility
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['eligible', 'ineligible', 'unknown']
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['active', 'closed']
