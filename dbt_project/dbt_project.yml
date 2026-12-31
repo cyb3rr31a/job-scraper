@@ -10,6 +10,17 @@ seed-paths: ["seeds"]
 vars:
   closed_after_runs: 3          # a job is 'closed' after this many fetches of its source without it
   hide_closed_after_days: 180   # closed jobs older than this are hidden from the dashboard
+  remote_only_sources: ['remotive']   # every job from these sources is remote, whatever its location text says
+
+seeds:
+  job_scraper:
+    +schema: staging
+    location_aliases:
+      +column_types: {alias: text, category: text, country_code: text}
+    role_patterns:
+      +column_types: {priority: integer, role_family: text, pattern: text}
+    seniority_patterns:
+      +column_types: {priority: integer, seniority: text, pattern: text}
 
 models:
   job_scraper:

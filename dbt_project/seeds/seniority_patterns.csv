@@ -1,0 +1,7 @@
+priority,seniority,pattern
+1,manager,\mmanager\M|\mhead of\M|\mdirector\M|\mvp\M|\mchief\M
+2,principal,\mprincipal\M|\mstaff\M|\mdistinguished\M
+3,lead,\mlead\M
+4,senior,\msenior\M|\msr\M|\msnr\M
+5,junior,\mjunior\M|\mjr\M|\mentry[- ]level\M|\mgraduate\M
+6,intern,\mintern\M|\minternship\M|\mtrainee\M|\mapprentice\M

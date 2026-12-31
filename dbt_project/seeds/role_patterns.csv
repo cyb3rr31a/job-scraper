@@ -1,0 +1,6 @@
+priority,role_family,pattern
+1,ml_engineering,\mmachine learning\M|\mml\M|\mmlops\M|\mdeep learning\M|\mcomputer vision\M|\mnlp\M|\mnatural language\M
+2,data_engineering,\mdata engineer|\metl\M|\melt\M|\mdata platform\M|\mdata pipeline|\mbig data\M|\manalytics engineer|\mdataops\M|\mdata ops\M|\mdata architect|\mdata warehouse|\mdata infrastructure\M
+3,data_science,\mdata scien|\mresearch scientist|\mapplied scientist|\mstatistician
+4,data_analytics,\mdata analy|\mbusiness intelligence\M|\mbi\M|\manalytics\M|\minsights analyst
+5,ai,\mai\M|\martificial intelligence\M|\mllm\M|\mgenerative\M|\mgenai\M|\mprompt engineer

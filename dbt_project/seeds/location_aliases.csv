@@ -1,0 +1,76 @@
+alias,category,country_code
+kenya,kenya,KE
+nairobi,kenya,KE
+mombasa,kenya,KE
+kisumu,kenya,KE
+nakuru,kenya,KE
+eldoret,kenya,KE
+thika,kenya,KE
+africa,africa_region,
+east africa,africa_region,
+eastern africa,africa_region,
+sub-saharan africa,africa_region,
+emea,africa_region,
+worldwide,open,
+world wide,open,
+anywhere,open,
+anywhere in the world,open,
+work from anywhere,open,
+global,open,
+globally,open,
+usa,other,US
+us,other,US
+united states,other,US
+north america,other,
+canada,other,CA
+uk,other,GB
+united kingdom,other,GB
+great britain,other,GB
+england,other,GB
+ireland,other,IE
+europe,other,
+european union,other,
+eu,other,
+germany,other,DE
+france,other,FR
+spain,other,ES
+portugal,other,PT
+netherlands,other,NL
+poland,other,PL
+italy,other,IT
+sweden,other,SE
+norway,other,NO
+denmark,other,DK
+finland,other,FI
+switzerland,other,CH
+austria,other,AT
+belgium,other,BE
+latin america,other,
+latam,other,
+americas,other,
+brazil,other,BR
+mexico,other,MX
+argentina,other,AR
+colombia,other,CO
+asia,other,
+apac,other,
+india,other,IN
+philippines,other,PH
+pakistan,other,PK
+singapore,other,SG
+japan,other,JP
+china,other,CN
+australia,other,AU
+new zealand,other,NZ
+middle east,other,
+south_africa,other,ZA
+north_africa,other,
+west_africa,other,
+nigeria,other,NG
+ghana,other,GH
+egypt,other,EG
+uganda,other,UG
+tanzania,other,TZ
+rwanda,other,RW
+ethiopia,other,ET
+morocco,other,MA
