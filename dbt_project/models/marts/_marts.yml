@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: jobs_history
+    description: SCD2 history. One row per version of a job. A new version starts when the content hash changes.
+    columns:
+      - name: version_key
+        description: job_key plus version number.
+        data_tests: [not_null, unique]
+      - name: job_key
+        data_tests: [not_null]
+      - name: content_hash
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+
+# The input uses format: sql because dbt cannot build fixture rows for Postgres array columns (tags).
+unit_tests:
+  - name: history_starts_new_version_only_when_hash_changes
+    model: jobs_history
+    given:
+      - input: ref('int_jobs_normalised')
+        format: sql
+        rows: |
+          select
+              v.job_key::text as job_key, v.fetched::timestamptz as fetched_at, v.hash::text as content_hash,
+              null::text as source, null::text as source_job_id, null::text as title, null::text as company,
+              null::text as url, null::text as description, null::text as location,
+              null::timestamptz as posted_at, null::text as salary_raw,
+              null::numeric as salary_min, null::numeric as salary_max,
+              null::text as salary_currency, null::text as salary_period,
+              null::text as job_type, null::text[] as tags
+          from (values
+              -- job A: unchanged for two fetches, then changed for two fetches
+              ('s:A', '2025-01-01 06:00:00+00', 'h1'),
+              ('s:A', '2025-01-02 06:00:00+00', 'h1'),
+              ('s:A', '2025-01-03 06:00:00+00', 'h2'),
+              ('s:A', '2025-01-04 06:00:00+00', 'h2'),
+              -- job B: seen once
+              ('s:B', '2025-01-01 06:00:00+00', 'h1'),
+              -- job C: changes, then changes back. That is still three versions.
+              ('s:C', '2025-01-01 06:00:00+00', 'h1'),
+              ('s:C', '2025-01-02 06:00:00+00', 'h2'),
+              ('s:C', '2025-01-03 06:00:00+00', 'h1')
+          ) as v(job_key, fetched, hash)
+    expect:
+      rows:
+        - {version_key: "s:A#1", valid_from: "2025-01-01 06:00:00+00", valid_to: "2025-01-03 06:00:00+00", is_current: false, last_seen_at: "2025-01-02 06:00:00+00", observations: 2}
+        - {version_key: "s:A#2", valid_from: "2025-01-03 06:00:00+00", valid_to: null, is_current: true, last_seen_at: "2025-01-04 06:00:00+00", observations: 2}
+        - {version_key: "s:B#1", valid_from: "2025-01-01 06:00:00+00", valid_to: null, is_current: true, last_seen_at: "2025-01-01 06:00:00+00", observations: 1}
+        - {version_key: "s:C#1", valid_from: "2025-01-01 06:00:00+00", valid_to: "2025-01-02 06:00:00+00", is_current: false, last_seen_at: "2025-01-01 06:00:00+00", observations: 1}
+        - {version_key: "s:C#2", valid_from: "2025-01-02 06:00:00+00", valid_to: "2025-01-03 06:00:00+00", is_current: false, last_seen_at: "2025-01-02 06:00:00+00", observations: 1}
+        - {version_key: "s:C#3", valid_from: "2025-01-03 06:00:00+00", valid_to: null, is_current: true, last_seen_at: "2025-01-03 06:00:00+00", observations: 1}
