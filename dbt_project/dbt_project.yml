@@ -7,6 +7,10 @@ macro-paths: ["macros"]
 test-paths: ["tests"]
 seed-paths: ["seeds"]
 
+vars:
+  closed_after_runs: 3          # a job is 'closed' after this many fetches of its source without it
+  hide_closed_after_days: 180   # closed jobs older than this are hidden from the dashboard
+
 models:
   job_scraper:
     staging:

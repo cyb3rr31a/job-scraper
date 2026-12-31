@@ -14,7 +14,27 @@ models:
       - name: valid_from
         data_tests: [not_null]
 
-# The input uses format: sql because dbt cannot build fixture rows for Postgres array columns (tags).
+  - name: jobs_lifecycle
+    description: One row per job. Active until its source has been fetched closed_after_runs times without it.
+    columns:
+      - name: job_key
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('jobs_history')
+                field: job_key
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['active', 'closed']
+      - name: missed_runs
+        data_tests: [not_null]
+
+# The inputs use format: sql because dbt cannot build fixture rows for Postgres array columns (tags).
 unit_tests:
   - name: history_starts_new_version_only_when_hash_changes
     model: jobs_history
@@ -51,3 +71,60 @@ unit_tests:
         - {version_key: "s:C#1", valid_from: "2025-01-01 06:00:00+00", valid_to: "2025-01-02 06:00:00+00", is_current: false, last_seen_at: "2025-01-01 06:00:00+00", observations: 1}
         - {version_key: "s:C#2", valid_from: "2025-01-02 06:00:00+00", valid_to: "2025-01-03 06:00:00+00", is_current: false, last_seen_at: "2025-01-02 06:00:00+00", observations: 1}
         - {version_key: "s:C#3", valid_from: "2025-01-03 06:00:00+00", valid_to: null, is_current: true, last_seen_at: "2025-01-03 06:00:00+00", observations: 1}
+
+  # Scenario. Source "s" is fetched on Jan 1-5 (06:00). Source "o" is also fetched on Jan 1-5. closed_after_runs = 3.
+  #   A: seen in every s fetch                  -> 0 missed, active
+  #   B: seen Jan 1-2, then gone                -> missed Jan 3,4,5 = 3, closed on Jan 5
+  #   C: seen Jan 1-3 and Jan 5 (came back)     -> missed Jan 4, but seen again on Jan 5, so the count resets to 0, active
+  #   D: seen Jan 1-3                           -> missed Jan 4,5 = 2, still active
+  #   E: source o, seen Jan 1 only              -> missed o's Jan 2-5 = 4, closed on Jan 4. The s fetches must not count.
+  - name: lifecycle_closes_after_three_missed_fetches_of_its_own_source
+    model: jobs_lifecycle
+    overrides:
+      vars:
+        as_of: "2025-02-01 00:00:00+00"   # 27 days after the closures, so closed jobs are still visible
+    given: &lifecycle_given
+      - input: ref('int_jobs_normalised')
+        format: sql
+        rows: |
+          select v.job_key::text as job_key, v.source::text as source, v.fetched::timestamptz as fetched_at
+          from (values
+              ('s:A','s','2025-01-01 06:00:00+00'), ('s:A','s','2025-01-02 06:00:00+00'), ('s:A','s','2025-01-03 06:00:00+00'),
+              ('s:A','s','2025-01-04 06:00:00+00'), ('s:A','s','2025-01-05 06:00:00+00'),
+              ('s:B','s','2025-01-01 06:00:00+00'), ('s:B','s','2025-01-02 06:00:00+00'),
+              ('s:C','s','2025-01-01 06:00:00+00'), ('s:C','s','2025-01-02 06:00:00+00'), ('s:C','s','2025-01-03 06:00:00+00'),
+              ('s:C','s','2025-01-05 06:00:00+00'),
+              ('s:D','s','2025-01-01 06:00:00+00'), ('s:D','s','2025-01-02 06:00:00+00'), ('s:D','s','2025-01-03 06:00:00+00'),
+              ('o:E','o','2025-01-01 06:00:00+00')
+          ) as v(job_key, source, fetched)
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select v.source::text as source, v.fetched::timestamptz as fetched_at
+          from (values
+              ('s','2025-01-01 06:00:00+00'), ('s','2025-01-02 06:00:00+00'), ('s','2025-01-03 06:00:00+00'),
+              ('s','2025-01-04 06:00:00+00'), ('s','2025-01-05 06:00:00+00'),
+              ('o','2025-01-01 06:00:00+00'), ('o','2025-01-02 06:00:00+00'), ('o','2025-01-03 06:00:00+00'),
+              ('o','2025-01-04 06:00:00+00'), ('o','2025-01-05 06:00:00+00')
+          ) as v(source, fetched)
+    expect:
+      rows:
+        - {job_key: "s:A", missed_runs: 0, status: active, closed_at: null, visible: true}
+        - {job_key: "s:B", missed_runs: 3, status: closed, closed_at: "2025-01-05 06:00:00+00", visible: true}
+        - {job_key: "s:C", missed_runs: 0, status: active, closed_at: null, visible: true}   # the Jan 4 gap no longer counts
+        - {job_key: "s:D", missed_runs: 2, status: active, closed_at: null, visible: true}
+        - {job_key: "o:E", missed_runs: 4, status: closed, closed_at: "2025-01-04 06:00:00+00", visible: true}
+
+  - name: lifecycle_hides_jobs_closed_more_than_180_days_ago
+    model: jobs_lifecycle
+    overrides:
+      vars:
+        as_of: "2025-07-20 00:00:00+00"   # 196 days after Jan 5 and 197 after Jan 4
+    given: *lifecycle_given
+    expect:
+      rows:
+        - {job_key: "s:A", status: active, visible: true}
+        - {job_key: "s:B", status: closed, visible: false}
+        - {job_key: "s:C", status: active, visible: true}
+        - {job_key: "s:D", status: active, visible: true}
+        - {job_key: "o:E", status: closed, visible: false}
