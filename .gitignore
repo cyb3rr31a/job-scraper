@@ -1,0 +1,19 @@
+# Secrets: real credentials live in .env, never in git
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Raw source responses: large, reproducible, may contain third-party data
+raw/*
+!raw/.gitkeep
+
+# dbt and Dagster generated output
+dbt_project/target/
+dbt_project/dbt_packages/
+dbt_project/logs/
+.dagster/
+dagster_home/
