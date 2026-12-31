@@ -17,3 +17,4 @@ dbt_project/dbt_packages/
 dbt_project/logs/
 .dagster/
 dagster_home/
+.vscode/
