@@ -33,6 +33,15 @@ models:
   - name: stg_jooble
     description: Jooble jobs (not yet verified against a real response).
     columns: *job_staging_columns
+  - name: stg_greenhouse
+    description: Greenhouse company boards, one row per job per fetch. source is the board, e.g. greenhouse_canonical.
+    columns: *job_staging_columns
+  - name: stg_lever
+    description: Lever company boards (field names from Lever's docs).
+    columns: *job_staging_columns
+  - name: stg_ashby
+    description: Ashby company boards, one row per listed job per fetch.
+    columns: *job_staging_columns
   - name: stg_jobicy_status
     description: Jobicy status-check answers, one row per job per check.
     columns:
@@ -209,3 +218,82 @@ unit_tests:
       rows:
         - {job_key: "jobicy:123456", status: active, checked_at: "2025-01-03 06:00:00+00"}
         - {job_key: "jobicy:123457", status: closed, checked_at: "2025-01-03 06:00:00+00"}
+
+  # Company boards. The company_boards seed input is a small fixed list, so the tests don't depend on the real CSV.
+  - name: stg_greenhouse_unescapes_content_and_names_company
+    model: stg_greenhouse
+    given:
+      - &boards_seed
+        input: ref('company_boards')
+        format: sql
+        rows: |
+          select v.platform::text as platform, v.slug::text as slug, v.company::text as company
+          from (values ('greenhouse', 'canonical', 'Canonical Ltd'), ('lever', 'Acme Co', 'Acme'),
+                       ('ashby', 'cohere', 'Cohere')) as v(platform, slug, company)
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 11::bigint as id, 'greenhouse_canonical'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 '{"jobs": [{"id": 5569916, "title": "Data Engineer", "company_name": "Canonical",
+                    "absolute_url": "https://job-boards.greenhouse.io/canonical/jobs/5569916",
+                    "location": {"name": "Home based - EMEA"},
+                    "content": "&lt;h3&gt;&amp;nbsp;Build &amp;amp; run&lt;/h3&gt;",
+                    "first_published": "2024-01-22T18:02:51-05:00", "updated_at": "2026-11-02T11:40:31-05:00",
+                    "departments": [{"name": "Engineering"}]}]}'::jsonb as payload
+    expect:
+      rows:
+        - {source: greenhouse_canonical, source_job_id: "5569916", title: "Data Engineer", company: "Canonical Ltd",
+           location_raw: "Home based - EMEA", description: "<h3>&nbsp;Build &amp; run</h3>",
+           posted_at: "2024-01-22 23:02:51+00"}
+
+  - name: stg_lever_joins_sections_and_reads_salary
+    model: stg_lever
+    given:
+      - *boards_seed
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 12::bigint as id, 'lever_acme-co'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 '[{"id": "abc-1", "text": "ML Engineer", "hostedUrl": "https://jobs.lever.co/acme/abc-1",
+                    "createdAt": 1735689600000, "workplaceType": "remote",
+                    "categories": {"location": "Nairobi", "allLocations": ["Nairobi", "Lagos"], "team": "AI",
+                                   "commitment": "Full-time"},
+                    "description": "<p>Intro</p>", "lists": [{"text": "Requirements", "content": "<li>Python</li>"}],
+                    "additional": "<p>Closing</p>",
+                    "salaryRange": {"currency": "usd", "interval": "per-year-salary", "min": 60000, "max": 90000}},
+                   {"id": "abc-2", "text": "Data Analyst", "hostedUrl": "https://jobs.lever.co/acme/abc-2",
+                    "createdAt": 1735689600000, "workplaceType": "on-site", "categories": {"location": "London"}}
+                 ]'::jsonb as payload
+    expect:
+      rows:
+        - {source_job_id: "abc-1", company: "Acme", location_raw: "Nairobi, Lagos, Remote",
+           description: "<p>Intro</p> Requirements <li>Python</li> <p>Closing</p>", posted_at: "2025-01-01 00:00:00+00",
+           salary_min: 60000, salary_max: 90000, salary_currency: USD, salary_period: year, job_type: "Full-time"}
+        - {source_job_id: "abc-2", company: "Acme", location_raw: "London",
+           description: null, posted_at: "2025-01-01 00:00:00+00",
+           salary_min: null, salary_max: null, salary_currency: null, salary_period: null, job_type: null}
+
+  - name: stg_ashby_skips_unlisted_and_reads_compensation
+    model: stg_ashby
+    given:
+      - *boards_seed
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 13::bigint as id, 'ashby_cohere'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 '{"apiVersion": "1", "jobs": [
+                    {"id": "5fbb", "title": "Applied ML Engineer", "location": "Kenya", "isListed": true,
+                     "secondaryLocations": [{"location": "Nairobi"}], "workplaceType": "Remote",
+                     "address": {"postalAddress": {"addressCountry": "Kenya"}}, "publishedAt": "2025-01-01T11:18:00.780+00:00",
+                     "jobUrl": "https://jobs.ashbyhq.com/cohere/5fbb", "employmentType": "FullTime",
+                     "compensation": {"summaryComponents": [
+                        {"compensationType": "EquityPercentage", "interval": "NONE", "minValue": 0.5, "maxValue": 1},
+                        {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD", "minValue": 81000, "maxValue": 87000}]}},
+                    {"id": "hidden", "title": "Secret Role", "isListed": false, "jobUrl": "https://jobs.ashbyhq.com/cohere/hidden"}
+                 ]}'::jsonb as payload
+    expect:
+      rows:
+        # the unlisted job is skipped; equity is ignored, only the Salary component is used
+        - {source_job_id: "5fbb", company: "Cohere", location_raw: "Kenya, Nairobi, Kenya, Remote",
+           posted_at: "2025-01-01 11:18:00.78+00", salary_min: 81000, salary_max: 87000,
+           salary_currency: USD, salary_period: year, job_type: "FullTime"}
