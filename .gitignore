@@ -7,6 +7,14 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# Local database backups
+backups/
+
+# Scratch output from ad-hoc runs in the project root
+/*.log
+/_demo.py
+/_samples.py
+
 # Raw source responses: large, reproducible, may contain third-party data
 raw/*
 !raw/.gitkeep

@@ -6,7 +6,7 @@ Hidden-closed-jobs (180 days) is handled in dbt, not here.
 
 Safety rules
   * A file is only deleted if its row is already in raw.fetches (never destroy unloaded data).
-  * The newest fetch of every source is always kept, however old.
+  * The newest run of every source (all its pages) is always kept, however old.
   * The sidecar is deleted before the data file, so a crash can't leave a sidecar pointing at nothing.
   * Nothing here commits. The caller decides.
 """
@@ -53,14 +53,20 @@ def validate_windows(files_days: int, rows_days: int) -> None:
 def prune_raw_files(
     conn: psycopg.Connection, raw_dir: Path, older_than_days: int, now: datetime, dry_run: bool = False
 ) -> tuple[int, int]:
-    """Delete loaded raw files older than the window. Returns (deleted, skipped because not loaded)."""
+    """Delete loaded raw page files (and old run manifests) older than the window.
+    Every file of a source's newest run is kept. Returns (pages deleted, pages skipped because not loaded)."""
     cutoff = now - timedelta(days=older_than_days)
     deleted = skipped = 0
     for source_dir in sorted(p for p in Path(raw_dir).iterdir() if p.is_dir()):
-        metas = sorted(source_dir.glob("*.meta.json"))  # timestamp names sort oldest to newest
-        for meta_path in metas[:-1]:  # [:-1] never touches the newest fetch of the source
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            if datetime.fromisoformat(meta["fetched_at"]) >= cutoff:
+        metas = [(p, json.loads(p.read_text(encoding="utf-8"))) for p in sorted(source_dir.glob("*.meta.json"))]
+        manifests = sorted(source_dir.glob("*.run.json"))
+        run_ids = [_run_id(m) for _, m in metas] + [p.name.removesuffix(".run.json") for p in manifests]
+        if not run_ids:
+            continue
+        newest_run = max(run_ids)  # run ids are UTC timestamps, so the largest is the newest
+
+        for meta_path, meta in metas:
+            if _run_id(meta) == newest_run or datetime.fromisoformat(meta["fetched_at"]) >= cutoff:
                 continue
             loaded = conn.execute(
                 "SELECT 1 FROM raw.fetches WHERE source = %s AND data_file = %s",
@@ -70,24 +76,49 @@ def prune_raw_files(
                 skipped += 1
                 continue
             if not dry_run:
-                meta_path.unlink()
+                meta_path.unlink()  # sidecar first: a crash can't leave a sidecar pointing at nothing
                 (source_dir / meta["data_file"]).unlink(missing_ok=True)
             deleted += 1
+
+        for manifest_path in manifests:
+            m = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if m["run_id"] == newest_run or datetime.fromisoformat(m["started_at"]) >= cutoff:
+                continue
+            loaded = conn.execute(
+                "SELECT 1 FROM raw.runs WHERE source = %s AND run_id = %s", (m["source"], m["run_id"])
+            ).fetchone()
+            if loaded and not dry_run:
+                manifest_path.unlink()
     return deleted, skipped
 
 
+def _run_id(meta: dict) -> str:
+    """Old sidecars have no run_id: their run id is the data file name without extension."""
+    return meta.get("run_id") or Path(meta["data_file"]).stem
+
+
 def prune_raw_rows(conn: psycopg.Connection, older_than_days: int, now: datetime, dry_run: bool = False) -> int:
-    """Delete raw.fetches rows older than the window, always keeping each source's newest row."""
-    where = """
+    """Delete raw.fetches and raw.runs rows older than the window, always keeping each source's
+    newest run (all its pages). Returns the number of raw.fetches rows deleted."""
+    fetches_where = """
         FROM raw.fetches f
         WHERE f.fetched_at < %(cutoff)s
-          AND f.id <> (SELECT g.id FROM raw.fetches g WHERE g.source = f.source
-                       ORDER BY g.fetched_at DESC, g.id DESC LIMIT 1)
+          AND f.run_id <> (SELECT g.run_id FROM raw.fetches g WHERE g.source = f.source
+                           ORDER BY g.fetched_at DESC, g.id DESC LIMIT 1)
+    """
+    runs_where = """
+        FROM raw.runs r
+        WHERE r.started_at < %(cutoff)s
+          AND r.run_id <> (SELECT s.run_id FROM raw.runs s WHERE s.source = r.source
+                           ORDER BY s.started_at DESC LIMIT 1)
     """
     params = {"cutoff": now - timedelta(days=older_than_days)}
     if dry_run:
-        return conn.execute("SELECT count(*) " + where, params).fetchone()[0]
-    return conn.execute("DELETE FROM raw.fetches WHERE id IN (SELECT f.id " + where + ")", params).rowcount
+        return conn.execute("SELECT count(*) " + fetches_where, params).fetchone()[0]
+    conn.execute(
+        "DELETE FROM raw.runs WHERE (source, run_id) IN (SELECT r.source, r.run_id " + runs_where + ")", params
+    )
+    return conn.execute("DELETE FROM raw.fetches WHERE id IN (SELECT f.id " + fetches_where + ")", params).rowcount
 
 
 def prune(
