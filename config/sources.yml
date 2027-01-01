@@ -99,3 +99,36 @@ sources:
     json_body:
       keywords: data engineer, data scientist, data analyst, machine learning, AI engineer
       location: Kenya
+
+# Company job boards. One source per row of dbt_project/seeds/company_boards.csv, named <platform>_<slug>.
+# These APIs are the public, read-only feeds employers use for their own careers pages (no key needed,
+# no published read limit). We fetch each board once a day and pause between boards.
+# Run all boards of a platform with:  python -m extract.run greenhouse
+board_platforms:
+  greenhouse:
+    enabled: true
+    url: https://boards-api.greenhouse.io/v1/boards/{slug}/jobs
+    ext: json
+    min_interval_seconds: 86400
+    params:
+      content: "true"           # include descriptions (sent HTML-escaped)
+    options:
+      board_delay_seconds: 2
+  lever:
+    enabled: true
+    url: https://api.lever.co/v0/postings/{slug}
+    ext: json
+    min_interval_seconds: 86400
+    params:
+      mode: json
+    options:
+      board_delay_seconds: 2
+  ashby:
+    enabled: true
+    url: https://api.ashbyhq.com/posting-api/job-board/{slug}
+    ext: json
+    min_interval_seconds: 86400
+    params:
+      includeCompensation: "true"
+    options:
+      board_delay_seconds: 2

@@ -159,7 +159,8 @@ class Extractor:
     # ---- steps --------------------------------------------------------------------
     def _check_enabled(self) -> None:
         if not self.config.enabled:
-            raise SourceDisabledError(f"{self.config.name} is disabled in sources.yml")
+            # sources.yml for feeds; company_boards.csv (or board_platforms) for company boards
+            raise SourceDisabledError(f"{self.config.name} is disabled")
 
     def _check_rate_limit(self) -> None:
         last = self._last_fetch_time()
