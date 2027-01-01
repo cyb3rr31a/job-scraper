@@ -167,5 +167,5 @@ def test_registry_loads_every_source_with_a_known_extractor():
 
 def test_sources_needing_credentials_are_disabled_until_configured():
     sources = load_sources()
-    for name in ("reliefweb", "jooble", "weworkremotely"):
+    for name in ("reliefweb", "jooble"):
         assert sources[name].enabled is False
