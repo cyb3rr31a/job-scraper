@@ -6,11 +6,22 @@ sources:
     schema: raw
     tables:
       - name: fetches
-        description: One row per fetched file. Staging models unnest the payload into one row per job.
+        description: One row per fetched page. Staging models unnest the payload into one row per job.
         columns:
           - name: id
             data_tests: [not_null, unique]
           - name: source
             data_tests: [not_null]
+          - name: run_id
+            data_tests: [not_null]
           - name: fetched_at
+            data_tests: [not_null]
+      - name: runs
+        description: >
+          One row per run that fetched every page (a manifest was written). complete = false means the
+          run hit max_pages. Only complete runs count as evidence that a job disappeared.
+        columns:
+          - name: run_id
+            data_tests: [not_null]
+          - name: complete
             data_tests: [not_null]

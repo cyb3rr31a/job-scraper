@@ -106,7 +106,7 @@ select
     seniority,
     country,
     (
-        source in ({% for s in remote_only %}'{{ s }}'{% if not loop.last %}, {% endif %}{% endfor %})
+        source = any({{ text_array(remote_only) }})
         or loc_norm ~ '(remote|worldwide|anywhere|work from home|wfh)'
     ) as is_remote,
     case

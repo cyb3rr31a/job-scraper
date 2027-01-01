@@ -1,23 +1,211 @@
 version: 2
 
+# Every job staging model outputs the common columns (macros/helpers.sql: staging_columns).
+# Basic checks for all of them; each source also has a unit test parsing a small sample payload.
 models:
   - name: stg_remotive
-    description: Remotive jobs, one row per job per fetch, with fields renamed and typed.
-    columns:
+    description: Remotive jobs, one row per job per fetch.
+    columns: &job_staging_columns
       - name: observation_key
         description: fetch_id plus the job's id. Unique per row.
         data_tests: [not_null, unique]
-      - name: source
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments:
-                values: ['remotive']
       - name: source_job_id
         data_tests: [not_null]
       - name: title
         data_tests: [not_null]
       - name: url
         data_tests: [not_null]
-      - name: posted_at
+  - name: stg_jobicy
+    description: Jobicy jobs, one row per job per page fetched.
+    columns: *job_staging_columns
+  - name: stg_himalayas
+    description: Himalayas jobs (Kenya search), one row per job per page fetched.
+    columns: *job_staging_columns
+  - name: stg_remoteok
+    description: Remote OK jobs, one row per job per fetch.
+    columns: *job_staging_columns
+  - name: stg_weworkremotely
+    description: We Work Remotely RSS items, one row per item per fetch.
+    columns: *job_staging_columns
+  - name: stg_reliefweb
+    description: ReliefWeb jobs (not yet verified against a real response).
+    columns: *job_staging_columns
+  - name: stg_jooble
+    description: Jooble jobs (not yet verified against a real response).
+    columns: *job_staging_columns
+  - name: stg_jobicy_status
+    description: Jobicy status-check answers, one row per job per check.
+    columns:
+      - name: job_key
         data_tests: [not_null]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['active', 'closed', 'unknown']
+
+# Inputs use format: sql. Each gives raw.fetches rows with a small payload in the source's real shape.
+unit_tests:
+  - name: stg_jobicy_parses_jobs_and_structured_salary
+    model: stg_jobicy
+    given:
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 7::bigint as id, 'jobicy'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 null::text as payload_text,
+                 '{"jobs": [
+                    {"id": 174082, "url": "https://jobicy.com/jobs/174082-x", "jobTitle": "Senior Data Engineer",
+                     "companyName": "Mozilla", "jobIndustry": ["Data Science"], "jobType": ["Full-Time", "Contract"],
+                     "jobGeo": "EMEA", "jobDescription": "<p>x</p>", "pubDate": "2025-01-01T01:17:06+00:00",
+                     "expiryDate": "2025-01-31T23:59:59+00:00", "salaryMin": 55650, "salaryMax": 74200,
+                     "salaryCurrency": "EUR", "salaryPeriod": "yearly"},
+                    {"id": 2, "url": "https://jobicy.com/jobs/2", "jobTitle": "ML Engineer", "companyName": "B",
+                     "jobGeo": "Anywhere", "pubDate": "2025-01-01T00:00:00+00:00", "expiryDate": "",
+                     "salaryMin": "", "salaryCurrency": ""}
+                 ]}'::jsonb as payload
+    expect:
+      rows:
+        - {observation_key: "7-174082", source_job_id: "174082", title: "Senior Data Engineer", location_raw: "EMEA",
+           posted_at: "2025-01-01 01:17:06+00", expires_at: "2025-01-31 23:59:59+00",
+           salary_min: 55650, salary_max: 74200, salary_currency: EUR, salary_period: year, job_type: "Full-Time, Contract"}
+        - {observation_key: "7-2", source_job_id: "2", title: "ML Engineer", location_raw: "Anywhere",
+           posted_at: "2025-01-01 00:00:00+00", expires_at: null,
+           salary_min: null, salary_max: null, salary_currency: null, salary_period: null, job_type: null}
+
+  - name: stg_himalayas_location_salary_and_page_dedup
+    model: stg_himalayas
+    given:
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 9::bigint as id, 'himalayas'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 null::text as payload_text,
+                 '{"jobs": [
+                    {"guid": "g1", "title": "Data Scientist", "companyName": "Acme",
+                     "applicationLink": "https://himalayas.app/companies/acme/jobs/ds?utm_source=api",
+                     "locationRestrictions": [], "timezoneRestrictions": [-1, 0, 1, 2, 3, 4],
+                     "minSalary": 90, "maxSalary": 155, "salaryPeriod": "hourly", "currency": "usd",
+                     "pubDate": 1735689600, "expiryDate": 1738368000, "employmentType": "Full Time", "categories": ["Data"]},
+                    {"guid": "g2", "title": "Data Analyst", "companyName": "B", "applicationLink": "https://h/2",
+                     "locationRestrictions": [], "timezoneRestrictions": [-8, -7],
+                     "minSalary": null, "maxSalary": null, "pubDate": 1735689600},
+                    {"guid": "g3", "title": "ML Engineer", "companyName": "C", "applicationLink": "https://h/3",
+                     "locationRestrictions": ["Kenya", "Nigeria"], "timezoneRestrictions": [],
+                     "minSalary": 50000, "maxSalary": 70000, "currency": "USD", "pubDate": 1735689600},
+                    {"guid": "g1", "title": "Data Scientist", "companyName": "Acme",
+                     "applicationLink": "https://himalayas.app/companies/acme/jobs/ds?utm_source=api",
+                     "locationRestrictions": [], "timezoneRestrictions": [], "pubDate": 1735689600}
+                 ]}'::jsonb as payload
+    expect:
+      rows:
+        # g1 appears twice on the page: kept once
+        - {source_job_id: "g1", location_raw: "Worldwide", url: "https://himalayas.app/companies/acme/jobs/ds?utm_source=api",
+           posted_at: "2025-01-01 00:00:00+00", expires_at: "2025-02-01 00:00:00+00",
+           salary_min: 90, salary_max: 155, salary_currency: USD, salary_period: hour}
+        - {source_job_id: "g2", location_raw: "Timezones exclude UTC+3", url: "https://h/2",
+           posted_at: "2025-01-01 00:00:00+00", expires_at: null,
+           salary_min: null, salary_max: null, salary_currency: null, salary_period: null}
+        - {source_job_id: "g3", location_raw: "Kenya, Nigeria", url: "https://h/3",
+           posted_at: "2025-01-01 00:00:00+00", expires_at: null,
+           salary_min: 50000, salary_max: 70000, salary_currency: USD, salary_period: year}
+
+  - name: stg_remoteok_skips_legal_notice_and_zero_salaries
+    model: stg_remoteok
+    given:
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 3::bigint as id, 'remoteok'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 null::text as payload_text,
+                 '[{"last_updated": 1, "legal": "API Terms of Service"},
+                   {"id": "1139608", "date": "2026-12-30T22:15:02+00:00", "company": "VetsEZ",
+                    "position": "Senior Data Analyst", "tags": ["exec"], "description": "<p>x</p>",
+                    "location": "US Only", "url": "https://remoteOK.com/remote-jobs/x", "salary_min": 0, "salary_max": 0},
+                   {"id": "2", "date": "2026-12-30T10:00:00+00:00", "company": "B", "position": "Data Engineer",
+                    "location": "", "url": "https://remoteOK.com/remote-jobs/2", "salary_min": 60000, "salary_max": 90000}
+                 ]'::jsonb as payload
+    expect:
+      rows:
+        - {source_job_id: "1139608", title: "Senior Data Analyst", location_raw: "US Only", posted_at: "2026-12-30 22:15:02+00",
+           salary_min: null, salary_max: null, salary_currency: null, salary_period: null}
+        - {source_job_id: "2", title: "Data Engineer", location_raw: null, posted_at: "2026-12-30 10:00:00+00",
+           salary_min: 60000, salary_max: 90000, salary_currency: USD, salary_period: year}
+
+  - name: stg_weworkremotely_parses_rss_items
+    model: stg_weworkremotely
+    given:
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 5::bigint as id, 'weworkremotely'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 null::jsonb as payload,
+                 '<?xml version="1.0" encoding="UTF-8"?>
+          <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss"><channel><title>WWR</title>
+          <item><media:content url="x" type="image/png"/>
+            <title>Smith &amp; Co: Data Engineer</title><region>Anywhere in the World</region><country></country>
+            <skills>Python, SQL, and dbt</skills><category>Data</category><type>Full-Time</type>
+            <description>&lt;p&gt;Build pipelines&lt;/p&gt;</description>
+            <pubDate>Wed, 30 Dec 2026 19:11:10 +0000</pubDate><expires_at>Fri, 29 Jan 2027 19:11:10 +0000</expires_at>
+            <guid>https://weworkremotely.com/remote-jobs/a</guid><link>https://weworkremotely.com/remote-jobs/a</link></item>
+          <item><title>No Colon Title</title><region>USA Only</region><country>United States</country>
+            <description><![CDATA[<b>Bold</b> text]]></description>
+            <pubDate>Thu, 31 Dec 2026 10:00:00 +0000</pubDate><guid>g2</guid><link>https://weworkremotely.com/remote-jobs/b</link></item>
+          </channel></rss>'::text as payload_text
+    expect:
+      rows:
+        - {source_job_id: "https://weworkremotely.com/remote-jobs/a", title: "Data Engineer", company: "Smith & Co",
+           location_raw: "Anywhere in the World", description: "<p>Build pipelines</p>", job_type: "Full-Time",
+           posted_at: "2026-12-30 19:11:10+00", expires_at: "2027-01-29 19:11:10+00"}
+        - {source_job_id: "g2", title: "No Colon Title", company: null, location_raw: "USA Only, United States",
+           description: "<b>Bold</b> text", job_type: null,
+           posted_at: "2026-12-31 10:00:00+00", expires_at: null}
+
+  - name: stg_reliefweb_parses_documented_shape
+    model: stg_reliefweb
+    given:
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 4::bigint as id, 'reliefweb'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 null::text as payload_text,
+                 '{"totalCount": 1, "data": [{"id": "4001", "fields": {
+                    "title": "Data Officer", "source": [{"name": "UNHCR"}], "url": "https://reliefweb.int/job/4001",
+                    "body": "Manage data", "city": [{"name": "Nairobi"}], "country": [{"name": "Kenya"}],
+                    "date": {"created": "2025-01-01T00:00:00+00:00", "closing": "2025-02-01T00:00:00+00:00"},
+                    "type": [{"name": "Job"}], "career_categories": [{"name": "Information Management"}]}}]}'::jsonb as payload
+    expect:
+      rows:
+        - {observation_key: "4-4001", title: "Data Officer", company: "UNHCR", location_raw: "Nairobi, Kenya",
+           posted_at: "2025-01-01 00:00:00+00", expires_at: "2025-02-01 00:00:00+00", job_type: "Job"}
+
+  - name: stg_jooble_parses_documented_shape
+    model: stg_jooble
+    given:
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 6::bigint as id, 'jooble'::text as source, '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+                 null::text as payload_text,
+                 '{"totalCount": 1, "jobs": [{"id": 1234567890, "title": "Data Analyst", "location": "Nairobi",
+                    "snippet": "Analyse data", "salary": "KES 100,000", "source": "jooble", "type": "Full-time",
+                    "link": "https://ke.jooble.org/jdp/1", "company": "ABC", "updated": "2023-09-15T12:55:35.3870000"}]}'::jsonb as payload
+    expect:
+      rows:
+        - {source_job_id: "1234567890", title: "Data Analyst", location_raw: "Nairobi", salary_raw: "KES 100,000",
+           url: "https://ke.jooble.org/jdp/1", posted_at: "2023-09-15 12:55:35.387+00"}
+
+  - name: stg_jobicy_status_reads_answers
+    model: stg_jobicy_status
+    given:
+      - input: source('raw', 'fetches')
+        format: sql
+        rows: |
+          select 8::bigint as id, 'jobicy_status'::text as source, '2025-01-03 06:00:00+00'::timestamptz as fetched_at,
+                 null::text as payload_text,
+                 '{"jobs": [{"id": 123456, "status": "active"}, {"id": 123457, "status": "Closed"}]}'::jsonb as payload
+    expect:
+      rows:
+        - {job_key: "jobicy:123456", status: active, checked_at: "2025-01-03 06:00:00+00"}
+        - {job_key: "jobicy:123457", status: closed, checked_at: "2025-01-03 06:00:00+00"}

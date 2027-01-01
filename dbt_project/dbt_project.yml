@@ -10,7 +10,10 @@ seed-paths: ["seeds"]
 vars:
   closed_after_runs: 3          # a job is 'closed' after this many fetches of its source without it
   hide_closed_after_days: 180   # closed jobs older than this are hidden from the dashboard
-  remote_only_sources: ['remotive']   # every job from these sources is remote, whatever its location text says
+  # every job from these sources is remote, whatever its location text says
+  remote_only_sources: ['remotive', 'jobicy', 'himalayas', 'remoteok', 'weworkremotely']
+  # sources whose feed drops jobs that are still open: they close only when the source says so (or on expiry)
+  status_check_sources: ['jobicy']
 
 seeds:
   job_scraper:

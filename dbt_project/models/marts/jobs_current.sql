@@ -33,6 +33,8 @@ select
     c.eligibility,
     c.eligibility_reason,
     l.status,
+    l.close_reason,
+    l.expires_at,
     l.first_seen_at,
     l.last_seen_at,
     l.missed_runs,

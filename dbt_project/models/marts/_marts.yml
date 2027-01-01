@@ -15,7 +15,9 @@ models:
         data_tests: [not_null]
 
   - name: jobs_lifecycle
-    description: One row per job. Active until its source has been fetched closed_after_runs times without it.
+    description: >
+      One row per job. Closed by the first of: closed_after_runs complete runs without it, its source reporting it
+      closed (status_check_sources), or its expiry date passing.
     columns:
       - name: job_key
         data_tests:
@@ -31,6 +33,11 @@ models:
           - accepted_values:
               arguments:
                 values: ['active', 'closed']
+      - name: close_reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['missed_runs', 'source_reported_closed', 'expired']
       - name: missed_runs
         data_tests: [not_null]
 
@@ -72,13 +79,14 @@ unit_tests:
         - {version_key: "s:C#2", valid_from: "2025-01-02 06:00:00+00", valid_to: "2025-01-03 06:00:00+00", is_current: false, last_seen_at: "2025-01-02 06:00:00+00", observations: 1}
         - {version_key: "s:C#3", valid_from: "2025-01-03 06:00:00+00", valid_to: null, is_current: true, last_seen_at: "2025-01-03 06:00:00+00", observations: 1}
 
-  # Scenario. Source "s" is fetched on Jan 1-5 (06:00). Source "o" is also fetched on Jan 1-5. closed_after_runs = 3.
-  #   A: seen in every s fetch                  -> 0 missed, active
+  # Scenario. Source "s" has complete runs on Jan 1-5 (06:00) and an INCOMPLETE run on Jan 6.
+  # Source "o" has complete runs on Jan 1-5. closed_after_runs = 3. No status checks, no expiry dates.
+  #   A: seen in every s run                    -> 0 missed, active
   #   B: seen Jan 1-2, then gone                -> missed Jan 3,4,5 = 3, closed on Jan 5
   #   C: seen Jan 1-3 and Jan 5 (came back)     -> missed Jan 4, but seen again on Jan 5, so the count resets to 0, active
-  #   D: seen Jan 1-3                           -> missed Jan 4,5 = 2, still active
-  #   E: source o, seen Jan 1 only              -> missed o's Jan 2-5 = 4, closed on Jan 4. The s fetches must not count.
-  - name: lifecycle_closes_after_three_missed_fetches_of_its_own_source
+  #   D: seen Jan 1-3                           -> missed Jan 4,5 = 2, still active. The incomplete Jan 6 run must not count.
+  #   E: source o, seen Jan 1 only              -> missed o's Jan 2-5 = 4, closed on Jan 4. The s runs must not count.
+  - name: lifecycle_closes_after_3_missed_complete_runs
     model: jobs_lifecycle
     overrides:
       vars:
@@ -87,7 +95,8 @@ unit_tests:
       - input: ref('int_jobs_normalised')
         format: sql
         rows: |
-          select v.job_key::text as job_key, v.source::text as source, v.fetched::timestamptz as fetched_at
+          select v.job_key::text as job_key, v.source::text as source, v.fetched::timestamptz as fetched_at,
+                 null::timestamptz as expires_at
           from (values
               ('s:A','s','2025-01-01 06:00:00+00'), ('s:A','s','2025-01-02 06:00:00+00'), ('s:A','s','2025-01-03 06:00:00+00'),
               ('s:A','s','2025-01-04 06:00:00+00'), ('s:A','s','2025-01-05 06:00:00+00'),
@@ -97,23 +106,26 @@ unit_tests:
               ('s:D','s','2025-01-01 06:00:00+00'), ('s:D','s','2025-01-02 06:00:00+00'), ('s:D','s','2025-01-03 06:00:00+00'),
               ('o:E','o','2025-01-01 06:00:00+00')
           ) as v(job_key, source, fetched)
-      - input: source('raw', 'fetches')
+      - input: source('raw', 'runs')
         format: sql
         rows: |
-          select v.source::text as source, v.fetched::timestamptz as fetched_at
+          select v.source::text as source, v.started::timestamptz as started_at, v.complete::boolean as complete
           from (values
-              ('s','2025-01-01 06:00:00+00'), ('s','2025-01-02 06:00:00+00'), ('s','2025-01-03 06:00:00+00'),
-              ('s','2025-01-04 06:00:00+00'), ('s','2025-01-05 06:00:00+00'),
-              ('o','2025-01-01 06:00:00+00'), ('o','2025-01-02 06:00:00+00'), ('o','2025-01-03 06:00:00+00'),
-              ('o','2025-01-04 06:00:00+00'), ('o','2025-01-05 06:00:00+00')
-          ) as v(source, fetched)
+              ('s','2025-01-01 06:00:00+00',true), ('s','2025-01-02 06:00:00+00',true), ('s','2025-01-03 06:00:00+00',true),
+              ('s','2025-01-04 06:00:00+00',true), ('s','2025-01-05 06:00:00+00',true), ('s','2025-01-06 06:00:00+00',false),
+              ('o','2025-01-01 06:00:00+00',true), ('o','2025-01-02 06:00:00+00',true), ('o','2025-01-03 06:00:00+00',true),
+              ('o','2025-01-04 06:00:00+00',true), ('o','2025-01-05 06:00:00+00',true)
+          ) as v(source, started, complete)
+      - input: ref('int_status_checks')
+        format: sql
+        rows: select null::text as job_key, null::timestamptz as checked_at, null::text as status where false
     expect:
       rows:
-        - {job_key: "s:A", missed_runs: 0, status: active, closed_at: null, visible: true}
-        - {job_key: "s:B", missed_runs: 3, status: closed, closed_at: "2025-01-05 06:00:00+00", visible: true}
-        - {job_key: "s:C", missed_runs: 0, status: active, closed_at: null, visible: true}   # the Jan 4 gap no longer counts
-        - {job_key: "s:D", missed_runs: 2, status: active, closed_at: null, visible: true}
-        - {job_key: "o:E", missed_runs: 4, status: closed, closed_at: "2025-01-04 06:00:00+00", visible: true}
+        - {job_key: "s:A", missed_runs: 0, status: active, closed_at: null, close_reason: null, visible: true}
+        - {job_key: "s:B", missed_runs: 3, status: closed, closed_at: "2025-01-05 06:00:00+00", close_reason: missed_runs, visible: true}
+        - {job_key: "s:C", missed_runs: 0, status: active, closed_at: null, close_reason: null, visible: true}   # the Jan 4 gap no longer counts
+        - {job_key: "s:D", missed_runs: 2, status: active, closed_at: null, close_reason: null, visible: true}
+        - {job_key: "o:E", missed_runs: 4, status: closed, closed_at: "2025-01-04 06:00:00+00", close_reason: missed_runs, visible: true}
 
   - name: lifecycle_hides_jobs_closed_more_than_180_days_ago
     model: jobs_lifecycle
@@ -128,3 +140,59 @@ unit_tests:
         - {job_key: "s:C", status: active, visible: true}
         - {job_key: "s:D", status: active, visible: true}
         - {job_key: "o:E", status: closed, visible: false}
+
+  # Scenario. jobicy (a status_check_sources source) has complete runs Jan 1-5. Source "s" has complete runs Jan 1-4.
+  #   jobicy:1  seen Jan 1, status check Jan 3 says closed          -> closed Jan 3, source_reported_closed
+  #   jobicy:2  seen Jan 1, status check Jan 3 says active          -> active, although it missed 4 runs
+  #   jobicy:3  seen Jan 1 and Jan 4, check on Jan 2 said closed     -> active: seen again after the check
+  #   s:X       seen Jan 1-4, expires Jan 10                          -> closed Jan 10, expired
+  #   s:Y       seen Jan 1-4, expires Mar 1                           -> active (not expired yet on Feb 1)
+  #   s:Z       seen Jan 1 only (misses would close it Jan 4), expires Jan 3 -> closed Jan 3, expired (the earlier reason)
+  - name: lifecycle_uses_status_checks_and_expiry_dates
+    model: jobs_lifecycle
+    overrides:
+      vars:
+        as_of: "2025-02-01 00:00:00+00"
+    given:
+      - input: ref('int_jobs_normalised')
+        format: sql
+        rows: |
+          select v.job_key::text as job_key, v.source::text as source, v.fetched::timestamptz as fetched_at,
+                 v.expires::timestamptz as expires_at
+          from (values
+              ('jobicy:1','jobicy','2025-01-01 06:00:00+00', null),
+              ('jobicy:2','jobicy','2025-01-01 06:00:00+00', null),
+              ('jobicy:3','jobicy','2025-01-01 06:00:00+00', null), ('jobicy:3','jobicy','2025-01-04 06:00:00+00', null),
+              ('s:X','s','2025-01-01 06:00:00+00','2025-01-10 00:00:00+00'), ('s:X','s','2025-01-02 06:00:00+00','2025-01-10 00:00:00+00'),
+              ('s:X','s','2025-01-03 06:00:00+00','2025-01-10 00:00:00+00'), ('s:X','s','2025-01-04 06:00:00+00','2025-01-10 00:00:00+00'),
+              ('s:Y','s','2025-01-01 06:00:00+00','2025-03-01 00:00:00+00'), ('s:Y','s','2025-01-02 06:00:00+00','2025-03-01 00:00:00+00'),
+              ('s:Y','s','2025-01-03 06:00:00+00','2025-03-01 00:00:00+00'), ('s:Y','s','2025-01-04 06:00:00+00','2025-03-01 00:00:00+00'),
+              ('s:Z','s','2025-01-01 06:00:00+00','2025-01-03 00:00:00+00')
+          ) as v(job_key, source, fetched, expires)
+      - input: source('raw', 'runs')
+        format: sql
+        rows: |
+          select v.source::text as source, v.started::timestamptz as started_at, true as complete
+          from (values
+              ('jobicy','2025-01-01 06:00:00+00'), ('jobicy','2025-01-02 06:00:00+00'), ('jobicy','2025-01-03 06:00:00+00'),
+              ('jobicy','2025-01-04 06:00:00+00'), ('jobicy','2025-01-05 06:00:00+00'),
+              ('s','2025-01-01 06:00:00+00'), ('s','2025-01-02 06:00:00+00'), ('s','2025-01-03 06:00:00+00'),
+              ('s','2025-01-04 06:00:00+00')
+          ) as v(source, started)
+      - input: ref('int_status_checks')
+        format: sql
+        rows: |
+          select v.job_key::text as job_key, v.checked::timestamptz as checked_at, v.status::text as status
+          from (values
+              ('jobicy:1','2025-01-03 06:30:00+00','closed'),
+              ('jobicy:2','2025-01-03 06:30:00+00','active'),
+              ('jobicy:3','2025-01-02 06:30:00+00','closed')
+          ) as v(job_key, checked, status)
+    expect:
+      rows:
+        - {job_key: "jobicy:1", missed_runs: 4, status: closed, close_reason: source_reported_closed, closed_at: "2025-01-03 06:30:00+00"}
+        - {job_key: "jobicy:2", missed_runs: 4, status: active, close_reason: null, closed_at: null}   # 4 misses ignored for jobicy
+        - {job_key: "jobicy:3", missed_runs: 1, status: active, close_reason: null, closed_at: null}
+        - {job_key: "s:X", missed_runs: 0, status: closed, close_reason: expired, closed_at: "2025-01-10 00:00:00+00"}
+        - {job_key: "s:Y", missed_runs: 0, status: active, close_reason: null, closed_at: null}
+        - {job_key: "s:Z", missed_runs: 3, status: closed, close_reason: expired, closed_at: "2025-01-03 00:00:00+00"}

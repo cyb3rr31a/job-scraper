@@ -19,7 +19,14 @@ models:
         description: SHA-256 of the fields that define a change to the job.
         data_tests: [not_null]
 
+  - name: int_status_checks
+    description: Every "is this job still open?" answer from sources with a status endpoint (Jobicy).
+    columns:
+      - name: job_key
+        data_tests: [not_null]
+
 # Unit test inputs use format: sql because dbt cannot build fixture rows for Postgres array columns (tags).
+# Every input lists all int_jobs_unioned columns; most are NULL because the test doesn't care about them.
 unit_tests:
   - name: normalise_cleans_text_and_strips_html
     model: int_jobs_normalised
@@ -36,7 +43,8 @@ unit_tests:
               null::text as url,
               '<p>Build &amp; run <b>pipelines</b></p><ul><li>SQL</li></ul>'::text as description,
               '  Worldwide '::text as location_raw,
-              null::timestamptz as posted_at, null::text as salary_raw,
+              null::timestamptz as posted_at, null::timestamptz as expires_at, null::text as salary_raw,
+              null::numeric as salary_min, null::numeric as salary_max, null::text as salary_currency, null::text as salary_period,
               null::text as job_type, null::text[] as tags
     expect:
       rows:
@@ -57,8 +65,10 @@ unit_tests:
               '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
               'remotive'::text as source, v.id::text as source_job_id,
               null::text as title, null::text as company, null::text as url, null::text as description,
-              null::text as location_raw, null::timestamptz as posted_at,
-              v.salary::text as salary_raw, null::text as job_type, null::text[] as tags
+              null::text as location_raw, null::timestamptz as posted_at, null::timestamptz as expires_at,
+              v.salary::text as salary_raw,
+              null::numeric as salary_min, null::numeric as salary_max, null::text as salary_currency, null::text as salary_period,
+              null::text as job_type, null::text[] as tags
           from (values
               ('hourly',           '$14 - $20/hour'),
               ('decimal_comma_k',  '$35,3k- $52k'),
@@ -77,21 +87,49 @@ unit_tests:
         - {job_key: "remotive:thousands_comma", salary_min: "40000.00", salary_max: "55000.00", salary_currency: GBP, salary_period: year}
         - {job_key: "remotive:unparseable", salary_min: null, salary_max: null, salary_currency: null, salary_period: null}
 
+  - name: normalise_prefers_structured_salary_and_fixes_reversed_ranges
+    model: int_jobs_normalised
+    given:
+      - input: ref('int_jobs_unioned')
+        format: sql
+        rows: |
+          select
+              ('s-' || v.id)::text as observation_key, 1::bigint as fetch_id,
+              '2025-01-01 06:00:00+00'::timestamptz as fetched_at,
+              'x'::text as source, v.id::text as source_job_id,
+              null::text as title, null::text as company, null::text as url, null::text as description,
+              null::text as location_raw, null::timestamptz as posted_at, null::timestamptz as expires_at,
+              v.raw::text as salary_raw, v.mn::numeric as salary_min, v.mx::numeric as salary_max,
+              v.cur::text as salary_currency, v.per::text as salary_period,
+              null::text as job_type, null::text[] as tags
+          from (values
+              ('structured', null,          90,    155,   'usd', 'hour'),
+              ('both',       '$10k - $20k', 50000, 60000, 'EUR', 'year'),   -- structured fields win over the text
+              ('reversed',   null,          200,   100,   'USD', 'hour')    -- min above max: swapped
+          ) as v(id, raw, mn, mx, cur, per)
+    expect:
+      rows:
+        - {job_key: "x:structured", salary_min: "90.00", salary_max: "155.00", salary_currency: USD, salary_period: hour}
+        - {job_key: "x:both", salary_min: "50000.00", salary_max: "60000.00", salary_currency: EUR, salary_period: year}
+        - {job_key: "x:reversed", salary_min: "100.00", salary_max: "200.00", salary_currency: USD, salary_period: hour}
+
   - name: hash_ignores_fetch_metadata_and_tag_order_but_sees_real_changes
     model: int_jobs_normalised
     given:
       - input: ref('int_jobs_unioned')
         format: sql
         rows: |
-          -- rows 1 and 2: the same job fetched twice. Fetch id, fetch time and posted_at differ,
+          -- rows 1 and 2: the same job fetched twice. Fetch id, fetch time, posted_at and expiry differ,
           -- and the tags are in a different order and case. Row 3: the title changed.
           select
               v.obs::text as observation_key, v.fid::bigint as fetch_id,
               v.fetched::timestamptz as fetched_at,
               'remotive'::text as source, 'a'::text as source_job_id,
               v.title::text as title, null::text as company, null::text as url, null::text as description,
-              null::text as location_raw, v.posted::timestamptz as posted_at,
-              null::text as salary_raw, null::text as job_type, v.tags::text[] as tags
+              null::text as location_raw, v.posted::timestamptz as posted_at, v.posted::timestamptz as expires_at,
+              null::text as salary_raw,
+              null::numeric as salary_min, null::numeric as salary_max, null::text as salary_currency, null::text as salary_period,
+              null::text as job_type, v.tags::text[] as tags
           from (values
               ('1-a', 1, '2025-01-01 06:00:00+00', '2025-01-01 00:00:00+00', 'ML Engineer',        '{ai,SQL}'),
               ('2-a', 2, '2025-01-02 06:00:00+00', '2025-01-02 00:00:00+00', 'ML Engineer',        '{sql,AI}'),
