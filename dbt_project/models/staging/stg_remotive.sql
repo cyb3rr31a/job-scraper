@@ -34,7 +34,12 @@ select
     job ->> 'candidate_required_location'                   as location_raw,
     -- Remotive sends no timezone; we assume UTC
     ((job ->> 'publication_date')::timestamp at time zone 'UTC') as posted_at,
-    nullif(job ->> 'salary', '')                            as salary_raw,
+    null::timestamptz                                       as expires_at,     -- Remotive sends no expiry
+    nullif(job ->> 'salary', '')                            as salary_raw,     -- free text, parsed later
+    null::numeric                                           as salary_min,
+    null::numeric                                           as salary_max,
+    null::text                                              as salary_currency,
+    null::text                                              as salary_period,
     job ->> 'job_type'                                      as job_type,
     job ->> 'category'                                      as category,
     array(select jsonb_array_elements_text(coalesce(job -> 'tags', '[]'::jsonb))) as tags
