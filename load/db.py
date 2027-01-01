@@ -22,5 +22,7 @@ def connect() -> psycopg.Connection:
 
 
 def ensure_tables(conn: psycopg.Connection) -> None:
-    """Create the raw tables if they don't exist yet. Does not commit."""
-    conn.execute((SQL_DIR / "001_raw_fetches.sql").read_text(encoding="utf-8"))
+    """Apply every numbered migration (sql/001_*.sql, 002_*.sql, ...) in order. Each is safe to re-run.
+    Does not commit."""
+    for path in sorted(SQL_DIR.glob("[0-9][0-9][0-9]_*.sql")):
+        conn.execute(path.read_text(encoding="utf-8"))

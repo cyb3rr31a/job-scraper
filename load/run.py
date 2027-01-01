@@ -14,7 +14,7 @@ def main(argv: list[str]) -> int:
         ensure_tables(conn)
         for name in names:
             stats = load_source(conn, raw_dir / name)
-            print(f"{name}: {stats.inserted} loaded, {stats.skipped} already loaded")
+            print(f"{name}: {stats.inserted} pages loaded, {stats.skipped} already loaded, {stats.runs} runs loaded")
     return 0
 
 
