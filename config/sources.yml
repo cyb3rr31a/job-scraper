@@ -1,12 +1,17 @@
-# Source registry. Every source is handled by the same extractor contract.
+# Source registry. Every source is handled by the same extractor contract (extract/base.py).
 # A source is only enabled after its terms, rate limit and auth are recorded in docs/sources.md.
 #
 # Fields
-#   enabled               false until the source has been reviewed
-#   url                   endpoint to GET
-#   ext                   file extension for the raw file (json, xml, html)
-#   min_interval_seconds  minimum gap between two successful fetches of this source
-#   params                query string parameters (optional)
+#   enabled               false until the source has been reviewed (and credentials exist, if needed)
+#   url                   endpoint. May contain ${ENV_VAR} placeholders (values come from .env, never saved to files)
+#   ext                   file extension for the raw files (json, xml, html)
+#   min_interval_seconds  minimum gap between two fetches of this source
+#   extractor             pagination style (extract/sources.py). Default: generic, one request per run
+#   max_pages             a run needing more pages stops and is marked incomplete. Default: 1
+#   page_delay_seconds    pause between pages of one run. Default: 0
+#   method / json_body    for POST APIs. json_body may contain ${ENV_VAR} placeholders
+#   params                query string parameters. May contain ${ENV_VAR} placeholders
+#   options               extractor-specific settings
 sources:
   remotive:
     enabled: true
@@ -14,5 +19,83 @@ sources:
     ext: json
     # Remotive asks for at most ~4 requests a day: 24h / 4 = 6h.
     min_interval_seconds: 21600
+    # No category filter: Remotive's "data" category returned 0 data/AI roles out of 9.
+    # We fetch everything in one request and let our own role rules (dbt seeds) filter.
+
+  jobicy:
+    enabled: true
+    extractor: jobicy          # follows nextCursor
+    url: https://jobicy.com/api/jobs
+    ext: json
+    # Once a day: one run is ~15 MB (about 1,800 jobs, ~10% data/AI). The feed covers 7 days and Jobicy jobs
+    # close through status checks, not missed runs, so more frequent runs would only add storage.
+    min_interval_seconds: 86400
+    max_pages: 30                 # 100 jobs per page; a run needed 18 pages on 2027-01-01
+    page_delay_seconds: 1
     params:
-      category: data
+      count: 100
+
+  jobicy_status:
+    # Not a job feed: asks Jobicy whether jobs we stored are still open (see extract/jobicy_status.py).
+    enabled: true
+    extractor: jobicy_status
+    url: https://jobicy.com/api/jobs/status
+    ext: json
+    min_interval_seconds: 3600    # docs: run status sync hourly or less often
+    max_pages: 50                 # 100 ids per request
+    page_delay_seconds: 1
+
+  himalayas:
+    enabled: true
+    extractor: himalayas       # page=1,2,... per query until a page is empty
+    url: https://himalayas.app/jobs/api/search
+    ext: json
+    min_interval_seconds: 21600
+    # country=KE alone returned 2,064 jobs (104 pages). Keyword searches keep runs small enough to finish,
+    # because only a run that finishes can count a job as missing.
+    max_pages: 40                 # shared by all queries of one run. 25 was not enough on 2027-01-01 (2-8 pages per query)
+    page_delay_seconds: 2         # no API key: stay well under their unkeyed limit
+    params:
+      country: KE                 # includes worldwide roles open to Kenya
+      sort: recent
+    options:
+      queries: ["data engineer", "data scientist", "data analyst", "machine learning", "AI engineer"]
+
+  remoteok:
+    enabled: true
+    url: https://remoteok.com/api
+    ext: json
+    min_interval_seconds: 21600
+
+  weworkremotely:
+    enabled: false                # robots.txt allows the feed, but no terms page was found. Decide before enabling.
+    url: https://weworkremotely.com/remote-jobs.rss
+    ext: xml
+    min_interval_seconds: 21600
+
+  reliefweb:
+    enabled: false                # needs an approved appname: set RELIEFWEB_APPNAME in .env, then enable
+    extractor: reliefweb          # offset pagination
+    url: https://api.reliefweb.int/v2/jobs
+    ext: json
+    min_interval_seconds: 21600
+    max_pages: 10
+    page_delay_seconds: 1
+    params:
+      appname: ${RELIEFWEB_APPNAME}
+      profile: full
+      limit: 200
+      "filter[field]": country.name
+      "filter[value]": Kenya
+
+  jooble:
+    enabled: false                # needs a Kenya key from ke.jooble.org: set JOOBLE_API_KEY in .env, then enable
+    extractor: jooble             # POST, page number in the body
+    url: https://ke.jooble.org/api/${JOOBLE_API_KEY}
+    ext: json
+    min_interval_seconds: 21600   # 4 runs x max 5 pages = 20 of the 100 daily requests
+    max_pages: 5
+    page_delay_seconds: 1
+    json_body:
+      keywords: data engineer, data scientist, data analyst, machine learning, AI engineer
+      location: Kenya
