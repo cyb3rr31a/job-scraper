@@ -108,6 +108,27 @@ Secrets (`${ENV_VAR}` placeholders) are resolved at send time and never written 
   Check `stg_reliefweb` against the first real fetch.
 - Status: pending. Disabled until RELIEFWEB_APPNAME is set in .env.
 
+### Company boards: greenhouse, lever, ashby
+- Type: API (JSON), one request per company per run
+- Endpoints:
+  - Greenhouse: https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true
+  - Lever: https://api.lever.co/v0/postings/{slug}?mode=json
+  - Ashby: https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true
+- Auth: none. These are the public, read-only feeds employers use for their own careers pages.
+- Docs: https://docs.greenhouse.io/job-board.html, https://github.com/lever/postings-api,
+  https://developers.ashbyhq.com/docs/public-job-posting-api (reviewed 2027-01-01)
+- Rate limit / allowed frequency: no published read limit (Lever only limits application POSTs).
+  We fetch each board once a day and pause 2 seconds between boards.
+- Attribution required: link to the employer's own posting (we keep absolute_url / hostedUrl / jobUrl).
+- Company list: dbt_project/seeds/company_boards.csv (platform, slug, company, enabled, note).
+  Each row becomes its own source, <platform>_<slug>, with its own runs and lifecycle, so a broken
+  slug fails only that company. Run all boards of a platform with `python -m extract.run greenhouse`.
+- Notes: fields of all three confirmed against real responses on 2027-01-01. Greenhouse descriptions
+  arrive HTML-escaped. Boards are large: Anthropic 11.2 MB, OpenAI 15.1 MB, all 18 boards ~49 MB per day.
+  Probe of candidate slugs (2027-01-01): 14 of 22 Greenhouse and 16 of 18 Ashby slugs exist; no Lever
+  candidate had remote data/AI roles, so the Lever row is disabled but the code path is tested.
+- Status: verified
+
 ### jooble
 - Type: API (JSON), POST with the page number in the body
 - Endpoint: https://ke.jooble.org/api/${JOOBLE_API_KEY}
