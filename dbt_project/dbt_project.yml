@@ -24,6 +24,8 @@ seeds:
       +column_types: {priority: integer, role_family: text, pattern: text}
     seniority_patterns:
       +column_types: {priority: integer, seniority: text, pattern: text}
+    company_boards:
+      +column_types: {platform: text, slug: text, company: text, enabled: boolean, note: text}
 
 models:
   job_scraper:

@@ -124,3 +124,84 @@ ecuador,other,EC
 guatemala,other,GT
 panama,other,PA
 puerto rico,other,PR
+san francisco,other,US
+new york,other,US
+new york city,other,US
+nyc,other,US
+seattle,other,US
+austin,other,US
+chicago,other,US
+boston,other,US
+los angeles,other,US
+denver,other,US
+atlanta,other,US
+washington dc,other,US
+washington,other,US
+palo alto,other,US
+mountain view,other,US
+menlo park,other,US
+sunnyvale,other,US
+san jose,other,US
+san mateo,other,US
+redmond,other,US
+bellevue,other,US
+portland,other,US
+miami,other,US
+dallas,other,US
+houston,other,US
+philadelphia,other,US
+pittsburgh,other,US
+salt lake city,other,US
+raleigh,other,US
+nashville,other,US
+phoenix,other,US
+san diego,other,US
+minneapolis,other,US
+detroit,other,US
+memphis,other,US
+shreveport,other,US
+mclean,other,US
+mc lean,other,US
+toronto,other,CA
+vancouver,other,CA
+montreal,other,CA
+london,other,GB
+berlin,other,DE
+paris,other,FR
+dublin,other,IE
+amsterdam,other,NL
+munich,other,DE
+zurich,other,CH
+stockholm,other,SE
+barcelona,other,ES
+madrid,other,ES
+lisbon,other,PT
+warsaw,other,PL
+prague,other,CZ
+copenhagen,other,DK
+helsinki,other,FI
+oslo,other,NO
+milan,other,IT
+vienna,other,AT
+brussels,other,BE
+tokyo,other,JP
+seoul,other,KR
+bangalore,other,IN
+bengaluru,other,IN
+mumbai,other,IN
+delhi,other,IN
+hyderabad,other,IN
+sydney,other,AU
+melbourne,other,AU
+tel aviv,other,IL
+oceania,other,
+lagos,other,NG
+abuja,other,NG
+cape town,other,ZA
+johannesburg,other,ZA
+cairo,other,EG
+accra,other,GH
+kigali,other,RW
+kampala,other,UG
+dar es salaam,other,TZ
+addis ababa,other,ET

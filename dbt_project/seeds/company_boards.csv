@@ -1,0 +1,29 @@
+platform,slug,company,enabled,note
+greenhouse,canonical,Canonical,true,Remote-first; 20 data/AI roles open to remote or EMEA (probe 2027-01-01)
+greenhouse,grafanalabs,Grafana Labs,true,16 data/AI roles open to remote or EMEA
+greenhouse,gitlab,GitLab,true,All-remote; 14 data/AI roles open to remote or EMEA
+greenhouse,twilio,Twilio,true,14 data/AI roles open to remote or EMEA
+greenhouse,moniepoint,Moniepoint,true,African fintech; 13 data/AI roles open to remote or Africa
+greenhouse,anthropic,Anthropic,true,177 AI roles; 23 open to remote or EMEA. Large board (736 jobs)
+greenhouse,mozilla,Mozilla,true,5 data/AI roles open to remote or EMEA
+greenhouse,wikimedia,Wikimedia Foundation,true,Remote; 2 data/AI roles
+greenhouse,databricks,Databricks,false,683 jobs but only 5 data/AI roles open to remote or EMEA
+greenhouse,datadog,Datadog,false,No data/AI roles open to remote or EMEA
+greenhouse,scaleai,Scale AI,false,No data/AI roles open to remote or EMEA
+greenhouse,elastic,Elastic,false,No data/AI roles open to remote or EMEA
+greenhouse,cloudflare,Cloudflare,false,No data/AI roles open to remote or EMEA
+ashby,openai,OpenAI,true,222 AI roles. Large board (875 jobs)
+ashby,cohere,Cohere,true,24 data/AI roles open to remote
+ashby,perplexity,Perplexity,true,9 data/AI roles open to remote
+ashby,supabase,Supabase,true,Remote-first; 8 data/AI roles
+ashby,hex,Hex,true,5 data/AI roles open to remote
+ashby,elevenlabs,ElevenLabs,true,Remote-first; 2 data/AI roles
+ashby,posthog,PostHog,true,All-remote; 2 data/AI roles
+ashby,airbyte,Airbyte,true,Data tooling; 1 data/AI role
+ashby,replit,Replit,true,1 data/AI role
+ashby,n8n,n8n,true,1 data/AI role
+ashby,langchain,LangChain,false,No data/AI roles open to remote
+ashby,modal,Modal,false,No data/AI roles open to remote
+ashby,mercor,Mercor,false,AI-training work platform; waiting for the AI-training decision
+ashby,motherduck,MotherDuck,false,No data/AI roles right now
+lever,palantir,Palantir,false,No remote data/AI roles found (315 jobs); Lever support kept for companies you add
