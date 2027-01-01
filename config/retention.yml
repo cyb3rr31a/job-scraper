@@ -1,9 +1,12 @@
 # Retention windows used by `python -m maintenance.prune`.
 # The dbt side (closed_after_runs, hide_closed_after_days) lives in dbt_project/dbt_project.yml.
 #
-# Order matters: raw files go first, then closed jobs are hidden (dbt), then database rows go.
-#   raw_files_days  <=  hide_closed_after_days (180)  <=  raw_rows_days
-# Rows must outlive files: if a row were deleted while its file still existed,
-# the loader would simply load that old file again.
-raw_files_days: 90
-raw_rows_days: 365
+# Order matters:  raw_files_days  <=  hide_closed_after_days (dbt)  <=  raw_rows_days
+# * Rows must outlive files: if a row were deleted while its file still existed,
+#   the loader would simply load that old file again.
+# * History is rebuilt from the rows, so a closed job can't stay visible longer than its rows exist.
+# tests/test_retention_config.py checks this order across both files.
+#
+# Shortened on 2027-01-01 (was 90 / 180 / 365) to limit storage: about 42 MB of raw data a day.
+raw_files_days: 30
+raw_rows_days: 120

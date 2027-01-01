@@ -68,7 +68,7 @@ sources:
     min_interval_seconds: 21600
 
   weworkremotely:
-    enabled: false                # robots.txt allows the feed, but no terms page was found. Decide before enabling.
+    enabled: true                 # no terms page found; robots.txt allows the feed. Enabled by decision 2027-01-01.
     url: https://weworkremotely.com/remote-jobs.rss
     ext: xml
     min_interval_seconds: 21600
